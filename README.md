@@ -2,7 +2,7 @@
 
 A single modular web dashboard for a whole home-lab fleet: **storage** (ZFS,
 LVM, MD RAID, disks), **sharing** (iSCSI, NFS, SMB, DLNA), **AI tools**
-(llama.cpp, Halogen, vLLM Radiance, GPU), **containers & VMs** (LXD/Incus), **DNS/DHCP** (dnsmasq),
+(llama.cpp, Halogen, vLLM Radiance, Affinity, GPU), **containers & VMs** (LXD/Incus), **DNS/DHCP** (dnsmasq),
 **UPS/power** (NUT), and **system management** (network/netplan, host firewall
 (ufw), services, logs, scheduled tasks, alerting, metrics, history) — one app,
 one login, one audit trail per node.
@@ -30,8 +30,57 @@ next restart.
   `/metrics`; bounded on-disk history with forecasts.
 - **No build step** — vanilla-JS SPA split per category, xterm.js console for
   containers and VM serial + an in-browser **graphical (SPICE/VGA) console** for
-  VMs (spice-html5), installable PWA, dark (burnt-orange-on-grey) and light
-  themes.
+  VMs (spice-html5), installable PWA, and nine switchable **themes** in dark
+  and light (see below).
+- **Inference engines as first-class pages** — one module per way the fleet
+  runs a model, each default-off so it costs nothing on a node without it.
+  **llama.cpp** (status, presets, logs) with a **Models** page that pulls GGUF
+  quants straight from Hugging Face (resume on interrupt, a rate limit in
+  Mbps, a write-only HF token for gated repos, split models kept together as
+  one directory) and backs the library up to a mounted target with a space
+  pre-flight. **Halogen** drives the halogen-server compose stack over the
+  Docker socket: start/stop/restart (api alone, without a model reload), boot
+  behaviour as the containers' restart policy, the engine's own health,
+  throughput, cache and memory-budget lines on the page, alerts for drift
+  between the two images and a backing-up queue; both the flash-server and
+  the 27B product are understood. **Radiance** manages a vLLM Radiance
+  systemd unit: control, enable at boot, and the unit's boot parameters
+  (tensor parallelism, context length, batch, speculative decoding, KV
+  memory…) edited as a typed allowlist written to a systemd drop-in — never
+  the unit file — with a guard against changing the batch shape under a
+  pinned KV reservation; telemetry from `/metrics`, `/v1/models` and the
+  container's startup log. **Affinity** does the same for an affinity
+  DeepSeek unit that exposes no metrics endpoint at all, reading experts
+  resident, KV placement and one line per finished request from the
+  container log. Every engine reports its loaded checkpoint in the summary
+  block, so a fleet console can show what each box is serving.
+- **Node backup & restore** — one bundle of every state file that makes a
+  node itself (users and tokens, module toggles, SSO, notifications, network
+  and replication config, schedules, model presets, the TLS pair, dnsmasq
+  state, managed compose stacks), from an explicit allowlist, never a glob.
+  Encrypted with a passphrase (HMAC then AES-256-CBC via openssl, no new
+  dependency); restore validates every path and checksum and lets you pick
+  items. A `config-restore` CLI covers the fresh node that has no admin
+  session yet.
+- **Diagnostics** — a page that checks what each *enabled* module actually
+  needs on this node: root helpers under the node's own prefix, sudoers
+  grants, group membership (effective / added but needs a restart / absent),
+  timers, service binaries, the Docker socket, state-dir writability,
+  certificate expiry. A probe that fails is a warning, never a broken page.
+- **Docker beyond the basics** — an image **update checker** compares each
+  container's image digest with the registry anonymously (local builds are
+  never sent anywhere), with Pull right on the badge, and a **Recreate**
+  button applies a pulled image: through `docker compose up` when the stack's
+  files are readable, otherwise a settings-preserving clone (networks, static
+  IPs, published ports, named *and* anonymous volumes, caps, restart policy)
+  that puts the old container back if the new one fails to start.
+- **Telemetry the storage card used to hide** — ZFS pools report **usable**
+  space, not raw vdev capacity, so a raidz pool stops claiming parity as free
+  space; a Filesystems row draws one usage box per real mount or pool; disk
+  and network throughput, host and NVMe temperatures, and SMART counters
+  tracked **by serial** with a growth alert when a defect counter climbs. On
+  the ZFS page zpool's own status and prescribed action appear under the
+  badge, per-member error counters show, and `zpool clear` is one click.
 - **Patching without leaving the page** — an **Updates** module checks the
   backend package manager (apt on Debian/Ubuntu, dnf on RHEL/Rocky) with
   rootless read-only calls and flags the front page: amber *Updates
@@ -136,6 +185,39 @@ ever executes) and a **Python** one with full module powers. See
 [PLUGINS.md](PLUGINS.md) and the worked examples in `examples/plugins/`
 (`hello-world`, `wireguard`).
 
+## Themes (3.11.0)
+
+The look is a theme: a directory with a `theme.json` and a `theme.css` that
+redefines the design tokens, plus an optional `theme.js` for effects. Nine
+ship with the app — **Nexus** (default), **Phosphor**, **Construct**,
+**Pip-Boy** (with its four HUD colours), **Brushed Metal**, **NeXTSTEP**,
+**Amber Terminal**, **Solarized Paper** and **Amiga Workbench** — each in
+dark and light. Every user
+picks one on **My Account → Appearance** (per browser); an admin sets the
+node default there. Drop your own into `themes/` next to `app.py` — no
+restart, the catalog rescans. See [THEMES.md](THEMES.md).
+
+Every theme, dark and light, on the same node (screenshots from 3.11.0;
+click to enlarge):
+
+| Theme | Dark | Light |
+|---|---|---|
+| **Nexus** | <img src="docs/themes/nexus-dark.png" alt="Nexus, dark" width="420"> | <img src="docs/themes/nexus-light.png" alt="Nexus, light" width="420"> |
+| **Phosphor** | <img src="docs/themes/phosphor-dark.png" alt="Phosphor, dark" width="420"> | <img src="docs/themes/phosphor-light.png" alt="Phosphor, light" width="420"> |
+| **Construct** | <img src="docs/themes/construct-dark.png" alt="Construct, dark" width="420"> | <img src="docs/themes/construct-light.png" alt="Construct, light" width="420"> |
+| **Pip-Boy** | <img src="docs/themes/pipboy-dark.png" alt="Pip-Boy, dark" width="420"> | <img src="docs/themes/pipboy-light.png" alt="Pip-Boy, light" width="420"> |
+| **Brushed Metal** | <img src="docs/themes/brushed-dark.png" alt="Brushed Metal, dark" width="420"> | <img src="docs/themes/brushed-light.png" alt="Brushed Metal, light" width="420"> |
+| **NeXTSTEP** | <img src="docs/themes/nextstep-dark.png" alt="NeXTSTEP, dark" width="420"> | <img src="docs/themes/nextstep-light.png" alt="NeXTSTEP, light" width="420"> |
+| **Amber Terminal** | <img src="docs/themes/amber-dark.png" alt="Amber Terminal, dark" width="420"> | <img src="docs/themes/amber-light.png" alt="Amber Terminal, light" width="420"> |
+| **Solarized Paper** | <img src="docs/themes/solarized-dark.png" alt="Solarized Paper, dark" width="420"> | <img src="docs/themes/solarized-light.png" alt="Solarized Paper, light" width="420"> |
+| **Amiga Workbench** | <img src="docs/themes/amiga-dark.png" alt="Amiga Workbench, dark" width="420"> | <img src="docs/themes/amiga-light.png" alt="Amiga Workbench, light" width="420"> |
+
+Themes change more than colours: the Pip-Boy adds its tab bar and bottom
+readout strip, Brushed Metal and Amiga wrap the app in a window with real
+title and status bars, NeXTSTEP builds a Dock from the node's own sidebar,
+Amber Terminal adds an F-key bar and operator information area — and each
+removes all of it again when you switch away, without a reload.
+
 ## Single sign-on (optional)
 
 Off unless you configure it, and an unconfigured install behaves exactly as
@@ -173,8 +255,9 @@ app.py                  # entrypoint + compatibility facade (import app …)
 nexusdash/
   core/                 # auth/RBAC/tokens, audit, TLS, registry, aggregators
   modules/              # disks zfs lvm mdraid schedules replication maintenance
-                        # iscsi nfs smb minidlna llama gpu firewall caddy dnsmasq
-                        # docker docker_compose updates nut upsmon network logs
+                        # iscsi nfs smb minidlna llama halogen radiance affinity
+                        # gpu firewall caddy dnsmasq docker docker_compose
+                        # docker_registry updates nut upsmon network logs
   modules/containers/   # LXD/Incus: instances, images, networks, port-forward, console
 static/js/*.js          # per-category frontend, no build step
 ```
@@ -187,7 +270,7 @@ capabilities and the hard-disable enforcement from those.
 
 ```bash
 ./venv/bin/pip install -r requirements-dev.txt
-./venv/bin/python -m pytest tests/ -q     # 994 tests, no root/hardware needed
+./venv/bin/python -m pytest tests/ -q     # 1034 tests, no root/hardware needed
 ```
 
 ## Lineage

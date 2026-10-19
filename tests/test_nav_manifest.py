@@ -43,6 +43,8 @@ EXPECTED_NAV = [
         ('halogen', 'Halogen', 'mon', 'halogen', False),
         # 3.9.0: the vLLM Radiance systemd unit (default-off module).
         ('radiance', 'Radiance', 'flame', 'radiance', False),
+        # 3.10.0: StillDeadcode's affinity engine, a systemd unit like Radiance (default-off module).
+        ('affinity', 'Affinity', 'box3', 'affinity', False),
         ('gpu', 'GPU', 'cpu', 'gpu', False)]),
     ('lxd', 'LXD / Incus', [
         ('instances', 'Instances', 'mon', 'instances', False),

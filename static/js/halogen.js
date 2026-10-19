@@ -81,16 +81,30 @@ async function page_halogen() {
   else html += `<table class="table kv"><tbody>
       <tr><td>Model</td><td><code>${escapeHtml(h.model || '')}</code>${h.vision ? ' · vision' : ''}${h.prompt_cache ? ' · prompt cache' : ''}</td></tr>
       <tr><td>Version</td><td>api ${escapeHtml(h.api_version || '?')} / engine ${escapeHtml(h.engine_version || '?')} ${h.version_match ? '<span class="status-badge green">match</span>' : '<span class="status-badge red">MISMATCH</span>'}</td></tr>
-      <tr><td>Engine</td><td>${h.engine_responds ? `responds (probe ${hgNum(h.probe_s, 2)} s)` : '<span class="status-badge red">not responding</span>'}
+      <tr><td>Engine</td><td>${h.engine_responds ? (h.probe_s != null ? `responds (probe ${hgNum(h.probe_s, 2)} s)` : 'responds (status ok, api and engine versions match)') : '<span class="status-badge red">not responding</span>'}
         · ${h.busy ? `<strong>busy</strong> for ${hgNum(h.busy_for_s, 0)} s` : 'idle'} · ${h.in_flight || 0} in flight, ${h.queued || 0} queued</td></tr>
-      <tr><td>Context</td><td>${(h.context || 0).toLocaleString()} per request · ${h.slots} slots · KV pool ${(h.kv_pool_positions || 0).toLocaleString()} positions${h.rope_scaling ? ` · rope ${escapeHtml(String(h.rope_scaling))}` : ''}</td></tr>
-      <tr><td>Request defaults</td><td>max_tokens ${h.max_tokens_default} (cap ${h.max_tokens_cap}) · reasoning effort <strong>${escapeHtml(h.reasoning_effort_default || '?')}</strong> <span class="help">(a request that sends its own value wins)</span> · drafter ${escapeHtml(h.drafter_default || '?')}</td></tr>
+      <tr><td>Context</td><td>${(h.context || 0).toLocaleString()} per request · ${h.slots} slot${h.slots === 1 ? '' : 's'}${h.kv_pool_positions ? ` · KV pool ${h.kv_pool_positions.toLocaleString()} positions` : ''}${h.rope_scaling ? ` · rope ${escapeHtml(String(h.rope_scaling))}` : ''}</td></tr>
+      <tr><td>Request defaults</td><td>max_tokens ${h.max_tokens_default ?? '?'} (cap ${h.max_tokens_cap ?? '?'}) · reasoning effort <strong>${escapeHtml(h.reasoning_effort_default || '?')}</strong> <span class="help">(a request that sends its own value wins)</span> · drafter ${escapeHtml(h.drafter_default || '?')}</td></tr>
     </tbody></table>`;
   html += '</div>';
 
   // ── Throughput card (/metrics + /cache)
   html += '<div class="card"><h3>Throughput</h3>';
-  if (!m) html += `<p class="help">${st.running ? `No metrics (${escapeHtml(st.metrics_error || 'scrape failed')})` : 'Not running'}.</p>`;
+  const lr = st.last_request;
+  if (!m && st.running && st.metrics_unsupported) {
+    // halogen-server (27B): no /metrics; the api logs one line per finished request.
+    if (lr) html += `<div class="stat-row">
+      <div class="stat"><div class="stat-v">${hgNum(lr.tps, 1)}</div><div class="stat-l">tokens/s (last request)</div></div>
+      <div class="stat"><div class="stat-v">${lr.tokens.toLocaleString()}</div><div class="stat-l">tokens generated</div></div>
+      <div class="stat"><div class="stat-v">${lr.prompt_tokens != null ? lr.prompt_tokens.toLocaleString() : '—'}</div><div class="stat-l">prompt tokens</div></div>
+      <div class="stat"><div class="stat-v">${lr.prefill_s != null ? hgNum(lr.prefill_s, 1) + ' s' : '—'}</div><div class="stat-l">prefill</div></div>
+      <div class="stat"><div class="stat-v">${lr.commit_per_round != null ? hgNum(lr.commit_per_round, 2) : '—'}</div><div class="stat-l">tokens / draft round</div></div>
+      <div class="stat"><div class="stat-v">${cache ? hgPct(cache.hit_rate) : '—'}</div><div class="stat-l">prompt-cache hits</div></div>
+    </div>
+    <p class="help">This product has no <code>/metrics</code>; these are the api log's figures for the last finished request (drafter ${escapeHtml(lr.drafter || '?')}). Live busy/queue state is in the Server card.</p>`;
+    else html += `<p class="help">This product has no <code>/metrics</code>; the api logs one line per finished request and none has finished since the stack started.</p>`;
+  }
+  else if (!m) html += `<p class="help">${st.running ? `No metrics (${escapeHtml(st.metrics_error || 'scrape failed')})` : 'Not running'}.</p>`;
   else html += `<div class="stat-row">
       <div class="stat"><div class="stat-v">${hgNum(m.tps, 1)}</div><div class="stat-l">tokens/s (last scrape)</div></div>
       <div class="stat"><div class="stat-v">${m.requests_processing}</div><div class="stat-l">in flight</div></div>
@@ -155,15 +169,19 @@ function dashcard_halogen(ctx) {
   const h = ctx.s.halogen;
   if (!h) return '';            // not deployed here — no card
   const dot = !h.running ? 'red' : h.healthy ? 'green' : 'yellow';
-  const val = h.running && h.tps != null ? `${hgNum(h.tps, 1)} <span class="card-unit">tok/s</span>` : `<span class="card-unit">${h.running ? 'starting' : 'stopped'}</span>`;
-  const sub = h.running
-    ? `${h.requests_processing || 0} in flight${h.requests_deferred ? ` · <strong>${h.requests_deferred} queued</strong>` : ''} · KV ${hgPct(h.kv_cache_usage_ratio)}`
-    : `engine ${escapeHtml(h.engine || '?')} · api ${escapeHtml(h.api || '?')}`;
+  const lr = h.last_request;    // halogen-server (27B): no /metrics, the api's last-request log line instead
+  const idle = h.metrics_unsupported && h.api === 'healthy' ? 'ready' : 'starting';
+  const val = h.running && h.tps != null ? `${hgNum(h.tps, 1)} <span class="card-unit">tok/s</span>`
+    : h.running && lr ? `${hgNum(lr.tps, 1)} <span class="card-unit">tok/s last request</span>`
+    : `<span class="card-unit">${h.running ? idle : 'stopped'}</span>`;
+  const sub = !h.running ? `engine ${escapeHtml(h.engine || '?')} · api ${escapeHtml(h.api || '?')}`
+    : h.metrics_unsupported ? (lr ? `${lr.tokens.toLocaleString()} tok · prompt ${(lr.prompt_tokens || 0).toLocaleString()} · prefill ${hgNum(lr.prefill_s, 1)} s` : `engine ${escapeHtml(h.engine || 'running')} · api ${escapeHtml(h.api || '?')}`)
+    : `${h.requests_processing || 0} in flight${h.requests_deferred ? ` · <strong>${h.requests_deferred} queued</strong>` : ''} · KV ${hgPct(h.kv_cache_usage_ratio)}`;
   return `
     <div class="card card-link" onclick="showPage('halogen')">
       <div class="card-head"><span class="status-dot ${dot}"></span>Halogen</div>
       <div class="card-value">${val}</div>
       <div class="card-sub">${sub}</div>
-      <div class="card-sub">${escapeHtml(h.image_tag ? 'image ' + h.image_tag : '')}${h.boot_enabled === false ? ' · <span class="status-badge yellow">not at boot</span>' : ''}${h.requests_total != null ? ` · ${h.requests_total} requests` : ''}</div>
+      <div class="card-sub">${escapeHtml(h.model ? h.model + ' · ' : '')}${escapeHtml(h.image_tag ? 'image ' + h.image_tag : '')}${h.boot_enabled === false ? ' · <span class="status-badge yellow">not at boot</span>' : ''}${h.requests_total != null ? ` · ${h.requests_total} requests` : ''}</div>
     </div>`;
 }

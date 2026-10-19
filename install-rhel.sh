@@ -1662,6 +1662,10 @@ dash_chown -R $DASHBOARD_DIR
 # never writable by the service user (see PLUGINS.md).
 mkdir -p "$DASHBOARD_DIR/plugins"
 chown root:root "$DASHBOARD_DIR/plugins"
+# themes/ likewise: a drop-in theme's JS runs in every signed-in browser,
+# so installing one is a root action (THEMES.md). Built-ins live in static/.
+mkdir -p "$DASHBOARD_DIR/themes"
+chown root:root "$DASHBOARD_DIR/themes"
 
 info "Creating systemd service..."
 cat > /etc/systemd/system/nexus-dashboard.service << SERVICE

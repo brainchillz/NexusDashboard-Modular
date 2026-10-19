@@ -662,7 +662,7 @@ function dkOpenShell(id, name) {
 function dkStartShell(id) {
   const el = $('console-term');
   if (!el || !window.Terminal) { $('console-status').textContent = 'terminal unavailable'; return; }
-  _term = new Terminal({ cursorBlink: true, fontSize: 13, theme: { background: '#000000' } });
+  _term = new Terminal({ cursorBlink: true, fontSize: 13, theme: consoleTheme() });
   _fit = new FitAddon.FitAddon();
   _term.loadAddon(_fit);
   _term.open(el);

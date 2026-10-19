@@ -19,7 +19,21 @@
   --green: #82a35c;
   --yellow: #d09c3c;
   --red: #cf545e;
+  /* Secondary tokens. A theme (static/themes/, <app>/themes/ — see THEMES.md)
+     overrides any of these; the thirteen above are the ones it MUST define. */
+  --on-primary: #fff;            /* text on a --primary fill */
+  --on-yellow: #1b1c1e;          /* text on a --yellow fill */
+  --red-hover: #b03b45;
+  --yellow-hover: #b8862f;
+  --hover: rgba(255,255,255,0.04);       /* active nav, hovered list rows */
+  --hover-soft: rgba(255,255,255,0.025); /* hovered table rows / cards */
+  --well: rgba(0,0,0,0.18);              /* recessed pickers */
+  --overlay: rgba(0,0,0,0.6);            /* modal backdrop */
+  --raw-bg: #131416; --raw-fg: #c6c2ba;  /* raw command output */
+  --console-bg: #000;                    /* xterm consoles */
+  --knob: #fff;                          /* toggle-switch knob */
   --radius: 2px;
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
 }
 /* Light theme — opt-in via html.theme-light (set from localStorage before paint,
@@ -37,9 +51,16 @@ html.theme-light {
   --green: #5f7d3d;
   --yellow: #96701d;
   --red: #a83440;
+  --red-hover: #8f2b35;
+  --yellow-hover: #7a5a16;
+  --hover: rgba(0,0,0,0.05);
+  --hover-soft: rgba(0,0,0,0.03);
+  --well: rgba(0,0,0,0.04);
+  --overlay: rgba(0,0,0,0.45);
+  --raw-bg: #e9e5dd; --raw-fg: #3a362f;
 }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   background: var(--bg);
   color: var(--text);
   display: flex;
@@ -79,8 +100,7 @@ a:focus-visible, .btn:focus-visible, .modal-close:focus-visible {
   border-left: 2px solid transparent;
 }
 .nav-list a:hover { color: var(--text); }
-.nav-list a.active { color: var(--text); background: rgba(255,255,255,0.04); border-left-color: var(--primary); }
-html.theme-light .nav-list a.active { background: rgba(0,0,0,0.05); }
+.nav-list a.active { color: var(--text); background: var(--hover); border-left-color: var(--primary); }
 /* ─── Stroke icon system (nexus-icon-kit) — class-scoped so generated
    sparklines (.spark svg) keep their own stroke rules. ───────────────── */
 .ico { width: 15px; height: 15px; flex-shrink: 0; vertical-align: -3px;
@@ -104,16 +124,14 @@ body.readonly .nav-admin-only { display: none !important; }
 .checklist {
   max-height: 190px; overflow-y: auto;
   border: 1px solid var(--border-soft); border-radius: var(--radius);
-  background: rgba(0,0,0,0.18); padding: 4px;
+  background: var(--well); padding: 4px;
 }
-html.theme-light .checklist { background: rgba(0,0,0,0.04); }
 .checkitem {
   display: flex; align-items: center; gap: 9px;
   padding: 5px 9px; border-radius: 1px; cursor: pointer;
   font-size: 13px; user-select: none;
 }
-.checkitem:hover { background: rgba(255,255,255,0.05); }
-html.theme-light .checkitem:hover { background: rgba(0,0,0,0.05); }
+.checkitem:hover { background: var(--hover); }
 .checkitem input { margin: 0; width: 15px; height: 15px; flex-shrink: 0; }
 
 /* Toggle switch (used on the Modules page) */
@@ -125,7 +143,7 @@ html.theme-light .checkitem:hover { background: rgba(0,0,0,0.05); }
 }
 .switch .slider::before {
   content: ''; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px;
-  background: #fff; border-radius: 1px; transition: transform 0.15s;
+  background: var(--knob); border-radius: 1px; transition: transform 0.15s;
 }
 .switch input:checked + .slider { background: var(--green); }
 .switch input:checked + .slider::before { transform: translateX(18px); }
@@ -237,8 +255,7 @@ html.theme-light .checkitem:hover { background: rgba(0,0,0,0.05); }
   border-bottom: 1px solid var(--border-soft);
   vertical-align: middle;
 }
-.table tbody tr:hover { background: rgba(255,255,255,0.02); }
-html.theme-light .table tbody tr:hover { background: rgba(0,0,0,0.025); }
+.table tbody tr:hover { background: var(--hover-soft); }
 
 /* ─── Buttons ─────────────────────────── */
 .btn {
@@ -247,7 +264,7 @@ html.theme-light .table tbody tr:hover { background: rgba(0,0,0,0.025); }
   gap: 6px;
   padding: 6px 13px;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border: none;
   border-radius: var(--radius);
   font-size: 12.5px;
@@ -266,9 +283,9 @@ html.theme-light .table tbody tr:hover { background: rgba(0,0,0,0.025); }
 }
 .btn-outline:hover { background: transparent; border-color: var(--text-muted); }
 .btn-danger { background: var(--red); }
-.btn-danger:hover { background: #b03b45; }
-.btn-warning { background: var(--yellow); color: #1b1c1e; }
-.btn-warning:hover { background: #b8862f; }
+.btn-danger:hover { background: var(--red-hover); }
+.btn-warning { background: var(--yellow); color: var(--on-yellow); }
+.btn-warning:hover { background: var(--yellow-hover); }
 .toolbar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
 /* In-table row actions read as quiet ghost controls — a table full of solid
    primary buttons is exactly the wall-of-accent the restyle removes. The
@@ -350,7 +367,7 @@ select.form-control[multiple] { min-height: 120px; }
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.6);
+  background: var(--overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -394,7 +411,7 @@ select.form-control[multiple] { min-height: 120px; }
 
 /* ─── Raw Output ──────────────────────── */
 .raw-output {
-  background: #131416;
+  background: var(--raw-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px 14px;
@@ -403,7 +420,7 @@ select.form-control[multiple] { min-height: 120px; }
   line-height: 1.5;
   overflow-x: auto;
   white-space: pre-wrap;
-  color: #c6c2ba;
+  color: var(--raw-fg);
 }
 
 /* ─── Alerts ──────────────────────────────
@@ -456,8 +473,7 @@ select.form-control[multiple] { min-height: 120px; }
   color: var(--text-muted); margin-bottom: 2px;
 }
 .card-link { cursor: pointer; transition: background 0.15s; }
-.card-link:hover { background: rgba(255,255,255,0.03); }
-html.theme-light .card-link:hover { background: rgba(0,0,0,0.03); }
+.card-link:hover { background: var(--hover-soft); }
 .card-unit { font-size: 11px; color: var(--text-muted); font-weight: 400; font-family: var(--mono); }
 .card-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; font-family: var(--mono); }
 .health-ok {
@@ -536,7 +552,7 @@ textarea.form-control {
 
 
 /* ─── Containers pages (ported from LXD-Console) ───────────── */
-.console-term { width: 100%; height: 60vh; background: #000; padding: 4px; }
+.console-term { width: 100%; height: 60vh; background: var(--console-bg); padding: 4px; }
 .badge-type { font-size: 10.5px; font-family: var(--mono); padding: 1px 5px; border-radius: 1px;
   border: 1px solid var(--border-soft); color: var(--text-muted); margin-left: 4px; }
 .img-filter { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
@@ -546,7 +562,7 @@ textarea.form-control {
 .page-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 12px; }
 .page-header h2, .page-header h3 { margin: 0; }
 .page-header h3::after { display: none; }
-.btn-success { background: var(--green); color: #fff; }
+.btn-success { background: var(--green); color: var(--on-primary); }
 
 /* ─── Single sign-on (only rendered on nodes configured for it) ─────── */
 .sso-block { margin-top: 14px; }
@@ -563,5 +579,5 @@ textarea.form-control {
 .stat-row { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 4px; }
 .stat { min-width: 96px; }
 .stat-v { font-size: 1.45em; font-weight: 600; line-height: 1.2; }
-.stat-l { font-size: .78em; color: var(--muted, #888); }
-table.kv td:first-child { color: var(--muted, #888); white-space: nowrap; width: 1%; padding-right: 16px; }
+.stat-l { font-size: .78em; color: var(--text-muted); }
+table.kv td:first-child { color: var(--text-muted); white-space: nowrap; width: 1%; padding-right: 16px; }

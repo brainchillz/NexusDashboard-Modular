@@ -101,6 +101,11 @@ def client(monkeypatch, tmp_path):
                         lambda: {'golden': 'radiance'})
     monkeypatch.setitem(app._DESCRIPTORS['radiance'], 'alerts', lambda: [])
     monkeypatch.setitem(app._DESCRIPTORS['radiance'], 'metrics', lambda: [])
+    # affinity: same shape as radiance (systemctl show + loopback port + docker log) — stub likewise.
+    monkeypatch.setitem(app._DESCRIPTORS['affinity'], 'summary',
+                        lambda: {'golden': 'affinity'})
+    monkeypatch.setitem(app._DESCRIPTORS['affinity'], 'alerts', lambda: [])
+    monkeypatch.setitem(app._DESCRIPTORS['affinity'], 'metrics', lambda: [])
     # disks' growth alerts read smart_state.json next to app.py on the box.
     monkeypatch.setitem(app._DESCRIPTORS['disks'], 'alerts', lambda: [])
     # The updates summary block reports a live stat of /run/reboot-required —

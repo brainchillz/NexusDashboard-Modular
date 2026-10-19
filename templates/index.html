@@ -13,7 +13,29 @@
 <link rel="stylesheet" href="/static/vendor/xterm.css">
 <script src="/static/vendor/xterm.js"></script>
 <script src="/static/vendor/xterm-addon-fit.js"></script>
-<script>try { if (localStorage.getItem('theme') === 'light') document.documentElement.classList.add('theme-light'); } catch (e) {}</script>
+<script>
+// Before first paint: the dark/light class, and the cached theme (see
+// static/js/themes.js) so its stylesheet is attached before the body renders.
+// Only same-origin theme paths are accepted from the cache.
+(function () { try {
+  var h = document.documentElement;
+  if (localStorage.getItem('theme') === 'light') h.classList.add('theme-light');
+  // Asset base: '' direct, '/nodes/<id>' through the controller's drill-in,
+  // which rewrites the style.css href below (themes.js derives the same base).
+  var sl = document.querySelector('link[href$="/static/css/style.css"]');
+  var base = sl ? sl.getAttribute('href').replace(/\/static\/css\/style\.css$/, '') : '';
+  var t = JSON.parse(localStorage.getItem('nexusTheme.v1' + (base ? ':' + base : '')) || 'null');
+  if (!t || !/^[a-z][a-z0-9-]{1,31}$/.test(t.id || '')) return;
+  h.setAttribute('data-theme', t.id);
+  if (t.variant && /^[a-z][a-z0-9-]{0,31}$/.test(t.variant)) h.setAttribute('data-theme-variant', t.variant);
+  if (t.modes && t.modes.indexOf('light') < 0) h.classList.remove('theme-light');
+  if (t.modes && t.modes.indexOf('dark') < 0) h.classList.add('theme-light');
+  if (typeof t.css === 'string' && /^\/(static\/themes|theme-assets)\/[a-z][a-z0-9-]{1,31}\/[A-Za-z0-9._-]+(\?v=[A-Za-z0-9]+)?$/.test(t.css)) {
+    var l = document.createElement('link'); l.rel = 'stylesheet'; l.id = 'theme-css'; l.href = base + t.css;
+    document.head.appendChild(l);
+  }
+} catch (e) {} })();
+</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -101,6 +123,7 @@
 </div>
 
 <script src="/static/js/core.js"></script>
+<script src="/static/js/themes.js"></script>
 <script src="/static/js/storage.js"></script>
 <script src="/static/js/sharing.js"></script>
 <script src="/static/js/ai.js"></script>
@@ -113,6 +136,7 @@
 <script src="/static/js/nut.js"></script>
 <script src="/static/js/halogen.js"></script>
 <script src="/static/js/radiance.js"></script>
+<script src="/static/js/affinity.js"></script>
 <script src="/static/js/widgets.js"></script>
 </body>
 </html>

@@ -1084,9 +1084,9 @@ async function replTest() {
   try {
     const r = await API.post('/api/zfs/replication/test', { host, user, port });
     $('rj-test').innerHTML = r.success
-      ? `<span style="color:#6c6">✓ Connected — remote ${escapeHtml(r.remote_zfs)}</span>`
-      : `<span style="color:#e66">✗ ${escapeHtml(r.error)}</span>`;
-  } catch(e) { $('rj-test').innerHTML = `<span style="color:#e66">✗ ${escapeHtml(e.message)}</span>`; }
+      ? `<span style="color:var(--green)">✓ Connected — remote ${escapeHtml(r.remote_zfs)}</span>`
+      : `<span style="color:var(--red)">✗ ${escapeHtml(r.error)}</span>`;
+  } catch(e) { $('rj-test').innerHTML = `<span style="color:var(--red)">✗ ${escapeHtml(e.message)}</span>`; }
 }
 
 async function replSave() {

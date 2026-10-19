@@ -128,8 +128,16 @@ def _container_summary(c):
                 published[cport] = int(b['HostPort'])
                 break
     image = cfg.get('Image') or ''
+    # The checkpoint the engine was started with, from the container's own
+    # environment — the one model name that costs no engine round-trip.
+    checkpoint = None
+    for kv in cfg.get('Env') or []:
+        if isinstance(kv, str) and kv.startswith('HALOGEN_CHECKPOINT='):
+            base = os.path.basename(kv.split('=', 1)[1].rstrip('/'))
+            checkpoint = (base[:-4] if base.endswith('.hgn') else base) or None
     return {
         'id': (c.get('Id') or '')[:12],
+        'checkpoint': checkpoint,
         'name': (c.get('Name') or '').lstrip('/'),
         'service': labels.get('com.docker.compose.service', ''),
         'image': image,
@@ -224,6 +232,20 @@ def _metrics_summary(m):
     }
 
 
+def _engine_responds(h):
+    """halogen-flash-server pings its engine on every /health and reports
+    `engine.responds` + `probe_s`. halogen-server (the 27B product, 0.1.x) has
+    no `engine` block: its api answers /health only once it has reached the
+    engine, and `version.match` is its engine-contact check. A present block
+    is always believed; an absent one means status ok + versions match."""
+    eng = h.get('engine')
+    if isinstance(eng, dict):
+        return eng.get('responds')
+    if h.get('status') is None:
+        return None
+    return bool(h.get('status') == 'ok' and (h.get('version') or {}).get('match', True))
+
+
 def _health_summary(h):
     """The page-relevant subset of /health (it is a 5 KB capability doc)."""
     if not isinstance(h, dict):
@@ -235,7 +257,7 @@ def _health_summary(h):
         'api_version': ver.get('api'),
         'engine_version': ver.get('engine'),
         'version_match': ver.get('match'),
-        'engine_responds': (h.get('engine') or {}).get('responds'),
+        'engine_responds': _engine_responds(h),
         'probe_s': (h.get('engine') or {}).get('probe_s'),
         'context': h.get('context'),
         'slots': h.get('slots'),
@@ -273,6 +295,30 @@ def _budget_lines(log_text):
     return [l for l in lines if RE_BUDGET_LINE.match(l)][-12:]
 
 
+RE_REQUEST_LINE = re.compile(
+    r'serve_api: (?P<drafter>\S+) (?P<tokens>\d+) tok in (?P<seconds>[\d.]+)s = (?P<tps>[\d.]+) t/s'
+    r'(?: \| (?P<rounds>\d+) rounds, commit (?P<commit>[\d.]+)/round)?'
+    r'(?: \| prompt (?P<prompt>\d+), prefill (?P<prefill>[\d.]+)s)?')
+
+
+def _last_request_line(log_text):
+    """halogen-server (27B) ships no /metrics; its api logs one line per
+    finished request instead: `serve_api: dflash2 93 tok in 2.13s = 43.75 t/s
+    | 17 rounds, commit 5.53/round | prompt 588, prefill 0.84s | detok
+    22us/tok`. The newest such line, parsed; None when none yet. Pure."""
+    for line in reversed((log_text or '').splitlines()):
+        m = RE_REQUEST_LINE.search(line)
+        if m:
+            g = m.groupdict()
+            return {'drafter': g['drafter'], 'tokens': int(g['tokens']), 'seconds': float(g['seconds']),
+                    'tps': float(g['tps']),
+                    'rounds': int(g['rounds']) if g['rounds'] else None,
+                    'commit_per_round': float(g['commit']) if g['commit'] else None,
+                    'prompt_tokens': int(g['prompt']) if g['prompt'] else None,
+                    'prefill_s': float(g['prefill']) if g['prefill'] else None}
+    return None
+
+
 def _container_logs(cid, tail):
     status, raw = docker_raw('GET', '/containers/%s/logs?stdout=1&stderr=1&tail=%d' % (cid, tail), timeout=20)
     if status >= 400:
@@ -306,7 +352,8 @@ def _base_status(with_health=False):
     st = {'project': HALOGEN_PROJECT, 'reachable': True, 'deployed': False,
           'containers': {}, 'api_url': HALOGEN_URL or None,
           'working_dir': _stack_dir(), 'boot_enabled': None,
-          'running': False, 'healthy': False, 'image_tag': None}
+          'running': False, 'healthy': False, 'image_tag': None,
+          'metrics_unsupported': False, 'last_request': None}
     try:
         containers = _find_containers()
     except DockerError as e:
@@ -323,6 +370,7 @@ def _base_status(with_health=False):
         st['working_dir'] = HALOGEN_DIR or wd
         _remember_stack(wd, engine.get('config_files') or api.get('config_files') or [])
     st['image_tag'] = engine.get('tag') or api.get('tag') or None
+    st['checkpoint'] = engine.get('checkpoint') or api.get('checkpoint') or None
     st['tags_match'] = (engine.get('image') == api.get('image')) if (engine and api) else None
     st['running'] = bool(engine.get('running') and api.get('running'))
     st['healthy'] = engine.get('health') == 'healthy' and api.get('health') == 'healthy'
@@ -332,7 +380,15 @@ def _base_status(with_health=False):
     if st['running']:
         text, e = _http_get(st['api_url'], '/metrics', 3)
         st['metrics'] = _metrics_summary(_parse_metrics(text)) if text else None
-        st['metrics_error'] = e
+        # halogen-server (27B) has no /metrics route: a 404 is the product, not
+        # a fault. Its api logs one line per finished request, so read that.
+        st['metrics_unsupported'] = e == 'HTTP 404'
+        st['metrics_error'] = None if st['metrics_unsupported'] else e
+        if st['metrics_unsupported'] and api.get('id'):
+            try:
+                st['last_request'] = _last_request_line(_container_logs(api['id'], 400))
+            except DockerError:
+                st['last_request'] = None
         if with_health:
             text, e = _http_get(st['api_url'], '/health', 8)
             try:
@@ -441,8 +497,12 @@ def _halogen_summary():
     return {
         'deployed': True, 'running': st['running'], 'healthy': st['healthy'],
         'image_tag': st['image_tag'], 'boot_enabled': st['boot_enabled'],
+        # `model` = the checkpoint from HALOGEN_CHECKPOINT (operator: the fleet
+        # card said "halogen 0.18.1", the image tag, instead of the model).
+        'model': st.get('checkpoint'), 'checkpoint': st.get('checkpoint'),
         'engine': (c.get('engine') or {}).get('health') or (c.get('engine') or {}).get('state'),
         'api': (c.get('api') or {}).get('health') or (c.get('api') or {}).get('state'),
+        'metrics_unsupported': st.get('metrics_unsupported', False), 'last_request': st.get('last_request'),
         'tps': m.get('tps'), 'requests_processing': m.get('requests_processing'),
         'requests_deferred': m.get('requests_deferred'),
         'kv_cache_usage_ratio': m.get('kv_cache_usage_ratio'),

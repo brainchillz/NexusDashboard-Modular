@@ -51,7 +51,9 @@ LOCKOUT_WINDOW = 300  # seconds
 # prefix is stripped before comparison). `metrics` is public so a Prometheus
 # scraper can reach it; it has its own optional token gate.
 PUBLIC_ENDPOINTS = {'api_login', 'api_me', 'index', 'static', 'metrics',
-                    'network_handoff', 'web_manifest', 'sso_callback'}
+                    'network_handoff', 'web_manifest', 'sso_callback',
+                    # the login screen is themed before anyone signs in
+                    'themes_list', 'theme_asset'}
 
 # Mutating endpoints a non-admin (read-only) account is still allowed to call.
 RBAC_EXEMPT = {'api_logout', 'change_password'}

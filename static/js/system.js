@@ -92,17 +92,112 @@ async function page_services() {
 // "My Account": change your own password — available to every user (incl.
 // read-only), which is why it's separate from the admin-only Users page.
 async function page_account() {
-  const light = document.documentElement.classList.contains('theme-light');
   $('page-content').innerHTML = `
     <h2>My Account</h2>
     <p>Signed in as <strong>${escapeHtml(currentUser || 'admin')}</strong> (${escapeHtml(currentRole)}).</p>
     <button class="btn" onclick="changePassword()">Change My Password</button>
     <h3>Appearance</h3>
-    <label class="checkitem" style="max-width:280px">
-      <input type="checkbox" ${light ? 'checked' : ''}
-             onchange="toggleTheme(); page_account();"> Light theme
-    </label>
-    <p class="help">Stored in this browser only — each browser keeps its own choice.</p>`;
+    <div id="appearance"></div>`;
+  await renderAppearance();
+}
+
+// Theme picker (every user; stored in this browser) + the node default (admin;
+// stored on the node, followed by browsers that never picked). The catalog
+// comes from the loader in themes.js. Nothing applies until Apply / Save is
+// pressed, and each confirms what it did — a picker that silently applied on
+// change left the operator unsure anything had happened.
+async function renderAppearance(msg, nodeMsg) {
+  const box = $('appearance');
+  if (!box) return;
+  if (!themeCatalog) await themesRefresh();
+  const themes = (themeCatalog && themeCatalog.themes) || [];
+  const cur = themeCurrent || themes[0] || { id: 'nexus', modes: ['dark', 'light'], variants: [] };
+  const mine = themeUserChoice();
+  const light = document.documentElement.classList.contains('theme-light');
+  const opt = (t, sel) => `<option value="${escapeHtml(t.id)}" ${sel === t.id ? 'selected' : ''} ${t.error ? 'disabled' : ''}>` +
+    `${escapeHtml(t.name)}${t.source === 'drop-in' ? ' · drop-in' : ''}${t.error ? ' · load failed' : ''}</option>`;
+  const broken = themes.filter(t => t.error);
+  const d = (themeCatalog && themeCatalog.default) || { theme: 'nexus' };
+  const dt = themes.find(t => t.id === d.theme) || cur;
+  const label = (t, v) => escapeHtml(t.name) + (v && (t.variants || []).length ? ` (${escapeHtml(((t.variants || []).find(x => x.id === v) || {}).label || v)})` : '');
+  box.innerHTML = `
+    <div style="max-width:420px">
+      <div class="form-group"><label>Theme</label>
+        <select class="form-control" id="ap-theme" onchange="appearanceThemeChanged()">${themes.map(t => opt(t, cur.id)).join('')}</select></div>
+      <div id="ap-variant-wrap">${appearanceVariantSelect(cur, themeCurrentVariant)}</div>
+      <div class="form-group"><label>Mode</label>
+        <div class="checklist" id="ap-modes" style="max-height:none">${appearanceModeRadios(cur, light)}</div></div>
+      <label class="checkitem" style="max-width:420px"><input type="checkbox" id="ap-follow" ${mine ? '' : 'checked'}>
+        Follow this node's default (currently ${label(dt, d.variant)})</label>
+      <div class="toolbar" style="margin-top:12px"><button class="btn" onclick="appearanceApply()">Apply theme</button></div>
+      ${msg ? `<div class="health-ok" id="ap-msg">✓ ${msg}</div>` : ''}
+      <p class="help">Now showing <strong>${label(cur, themeCurrentVariant)}</strong>, ${light ? 'light' : 'dark'} mode${mine ? ' (your choice for this browser)' : ' (this node\'s default)'}.
+        ${cur.description ? escapeHtml(cur.description) + ' ' : ''}Theme and mode are stored in this browser only — each browser keeps its own choice.</p>
+      ${broken.length ? `<div class="alert alert-warning"><strong>Not loaded:</strong> ${broken.map(t => `${escapeHtml(t.id)} — ${escapeHtml(t.error)}`).join(' · ')}</div>` : ''}
+    </div>
+    ${currentRole === 'admin' ? `
+    <h3>Node default</h3>
+    <div style="max-width:420px">
+      <div class="form-group"><label>Theme for browsers that have not chosen</label>
+        <select class="form-control" id="ap-node-theme" onchange="appearanceNodeThemeChanged()">${themes.map(t => opt(t, d.theme)).join('')}</select></div>
+      <div id="ap-node-variant">${nodeVariantSelect(dt, d.variant)}</div>
+      <div class="toolbar"><button class="btn" onclick="appearanceSaveNode()">Save node default</button></div>
+      ${nodeMsg ? `<div class="health-ok" id="ap-node-msg">✓ ${nodeMsg}</div>` : ''}
+      <p class="help">Drop-in themes are read from <code>${escapeHtml((themeCatalog && themeCatalog.drop_in_dir) || 'themes/')}</code> — one directory per theme, installed over SSH (see THEMES.md).</p>
+    </div>` : ''}`;
+}
+function appearanceVariantSelect(t, sel) {
+  if (!t || !(t.variants || []).length) return '';
+  return `<div class="form-group"><label>${escapeHtml(t.variant_label || 'Variant')}</label>
+    <select class="form-control" id="ap-variant">${t.variants.map(v =>
+      `<option value="${escapeHtml(v.id)}" ${v.id === (sel || t.default_variant) ? 'selected' : ''}>${escapeHtml(v.label)}</option>`).join('')}</select></div>`;
+}
+function appearanceModeRadios(t, light) {
+  const modes = (t && t.modes) || ['dark', 'light'];
+  const one = (m, label) => `<label class="checkitem"><input type="radio" name="ap-mode" value="${m}"
+      ${(m === 'light') === light ? 'checked' : ''} ${modes.includes(m) ? '' : 'disabled'}> ${label}${modes.includes(m) ? '' : ' (not offered by this theme)'}</label>`;
+  return one('dark', 'Dark') + one('light', 'Light');
+}
+function nodeVariantSelect(t, sel) {
+  if (!t || !(t.variants || []).length) return '';
+  return `<div class="form-group"><label>${escapeHtml(t.variant_label || 'Variant')}</label>
+    <select class="form-control" id="ap-node-variant-sel">${t.variants.map(v =>
+      `<option value="${escapeHtml(v.id)}" ${v.id === (sel || t.default_variant) ? 'selected' : ''}>${escapeHtml(v.label)}</option>`).join('')}</select></div>`;
+}
+// Changing the theme in the picker only re-fits the variant and mode controls
+// to that theme; nothing is applied until the button.
+function appearanceThemeChanged() {
+  const t = themeEntry($('ap-theme').value);
+  const light = (document.querySelector('input[name="ap-mode"]:checked') || {}).value === 'light';
+  $('ap-variant-wrap').innerHTML = appearanceVariantSelect(t, null);
+  $('ap-modes').innerHTML = appearanceModeRadios(t, light && (t.modes || []).includes('light'));
+  const f = $('ap-follow'); if (f) f.checked = false;
+}
+function appearanceApply() {
+  const follow = $('ap-follow') && $('ap-follow').checked;
+  const mode = (document.querySelector('input[name="ap-mode"]:checked') || {}).value || 'dark';
+  if (follow) themeFollowNode();
+  else themeSelectUser($('ap-theme').value, $('ap-variant') ? $('ap-variant').value : null);
+  setThemeMode(mode);
+  const t = themeCurrent || {};
+  const v = (t.variants || []).find(x => x.id === themeCurrentVariant);
+  const shown = `${t.name || t.id}${v ? ' (' + v.label + ')' : ''}, ${document.documentElement.classList.contains('theme-light') ? 'light' : 'dark'} mode`;
+  renderAppearance(follow ? `Following this node's default: ${escapeHtml(shown)}.` : `Applied ${escapeHtml(shown)} — saved in this browser.`);
+}
+function appearanceNodeThemeChanged() {
+  const t = themeEntry($('ap-node-theme').value);
+  $('ap-node-variant').innerHTML = nodeVariantSelect(t, null);
+}
+async function appearanceSaveNode() {
+  const body = { theme: $('ap-node-theme').value };
+  const vs = $('ap-node-variant-sel');
+  if (vs) body.variant = vs.value;
+  let r;
+  try { r = await API.post('/api/themes/default', body); } catch (e) { alert(e.message); return; }
+  await themesRefresh();
+  const t = themeEntry(r.default.theme) || {};
+  const v = (t.variants || []).find(x => x.id === r.default.variant);
+  renderAppearance(null, `Saved. Browsers that have not chosen a theme now get ${escapeHtml(t.name || r.default.theme)}${v ? ' (' + escapeHtml(v.label) + ')' : ''}.`);
 }
 
 // "Users & Tokens": manage dashboard accounts and API tokens (admin only).
@@ -688,7 +783,7 @@ async function notifSave() {
   try {
     const r = await API.post('/api/notifications', body);
     if (!r.success) { alert(r.error || 'Failed'); return; }
-    $('nf-result').innerHTML = '<span style="color:#6c6">✓ Saved.</span>';
+    $('nf-result').innerHTML = '<span style="color:var(--green)">✓ Saved.</span>';
   } catch(e) { alert(e.message); }
 }
 
@@ -696,10 +791,10 @@ async function notifTest() {
   $('nf-result').textContent = 'Sending test (using the last saved config)…';
   try {
     const r = await API.post('/api/notifications/test', {});
-    if (r.success) { $('nf-result').innerHTML = '<span style="color:#6c6">✓ Test sent.</span>'; return; }
+    if (r.success) { $('nf-result').innerHTML = '<span style="color:var(--green)">✓ Test sent.</span>'; return; }
     const detail = (r.results || []).map(x => `${x.channel}: ${x.ok ? 'ok' : escapeHtml(x.error)}`).join(' · ');
-    $('nf-result').innerHTML = `<span style="color:#e66">✗ ${escapeHtml(detail || r.error || 'failed')}</span>`;
-  } catch(e) { $('nf-result').innerHTML = `<span style="color:#e66">✗ ${escapeHtml(e.message)}</span>`; }
+    $('nf-result').innerHTML = `<span style="color:var(--red)">✗ ${escapeHtml(detail || r.error || 'failed')}</span>`;
+  } catch(e) { $('nf-result').innerHTML = `<span style="color:var(--red)">✗ ${escapeHtml(e.message)}</span>`; }
 }
 
 // ─── System Updates (updates module) ────────────────────

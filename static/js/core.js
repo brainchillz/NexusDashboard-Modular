@@ -54,7 +54,7 @@ const API = {
 
 function $(id) { return document.getElementById(id); }
 let currentPage = 'dashboard';   // survives nav re-renders (active-link restore)
-function showPage(id) { currentPage = id; document.querySelectorAll('.nav-list a').forEach(a => a.classList.toggle('active', a.dataset.page === id)); renderPage(id); }
+function showPage(id) { currentPage = id; document.querySelectorAll('.nav-list a').forEach(a => a.classList.toggle('active', a.dataset.page === id)); themeEvent('navigate', { page: id }); renderPage(id); }
 function escapeHtml(s) { const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
 // Inline stroke icon from the symbol set in index.html (currentColor-inheriting).
 function icon(name, cls) { return `<svg class="ico ${cls || ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`; }
@@ -236,6 +236,7 @@ function renderNav(nav) {
   restoreNavCats();   // re-apply persisted collapsed state to the fresh groups
   document.querySelectorAll('.nav-list a').forEach(a =>
     a.classList.toggle('active', a.dataset.page === currentPage));
+  themeEvent('nav');
 }
 
 // ─── Feature modules (nav + visibility orchestration) ───
@@ -373,6 +374,7 @@ async function renderPage(page) {
   } catch(e) {
     $('page-content').innerHTML = `<div class="error">Error: ${escapeHtml(e.message)}</div>`;
   }
+  themeEvent('page', { page });
 }
 
 // ─── Theme (light / dark) ───────────────────────────────
@@ -380,14 +382,36 @@ function applyThemeLabel() {
   const light = document.documentElement.classList.contains('theme-light');
   const el = $('theme-label');
   if (el) el.textContent = light ? 'Dark theme' : 'Light theme';
+  // The browser-chrome colour follows whatever theme is loaded, not a
+  // fixed pair of hexes — read the token the sidebar is painted with.
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', light ? '#f9f7f3' : '#1b1c1e');
+  if (meta) meta.setAttribute('content', cssToken('--sidebar-bg') || (light ? '#f9f7f3' : '#1b1c1e'));
 }
 function toggleTheme(e) {
   if (e) e.preventDefault();
   const light = document.documentElement.classList.toggle('theme-light');
   try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch (err) {}
   applyThemeLabel();
+  themeEvent('mode', { light });
+}
+// A design token's computed value (e.g. cssToken('--console-bg')); '' when
+// stylesheets have not applied yet.
+function cssToken(name) {
+  try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); } catch (e) { return ''; }
+}
+// xterm paints its own canvas, so the consoles take their colours from the
+// tokens at open time rather than a hard-coded black.
+function consoleTheme() {
+  return { background: cssToken('--console-bg') || '#000000',
+           foreground: cssToken('--text') || '#d8d4cc',
+           cursor: cssToken('--primary') || '#c1550f' };
+}
+// Theme lifecycle events (document-level CustomEvents, 'nexus:<name>'): a
+// theme's optional JS hooks these to rebuild what it draws around the shell.
+// See THEMES.md. Fired after the nav renders, after a page renders, when the
+// login screen shows, when the app shows, and on a dark/light flip.
+function themeEvent(name, detail) {
+  try { document.dispatchEvent(new CustomEvent('nexus:' + name, { detail: detail || {} })); } catch (e) {}
 }
 
 // ─── Machine strip ──────────────────────────────────────
@@ -564,7 +588,14 @@ function sparkline(points, opts) {
   const sx = t => pad + (x1 === x0 ? 0 : (t - x0) / (x1 - x0)) * (w - 2 * pad);
   const sy = v => (h - pad) - (v - y0) / (y1 - y0) * (h - 2 * pad);
   const d = pts.map((p, i) => (i ? 'L' : 'M') + sx(p[0]).toFixed(1) + ' ' + sy(p[1]).toFixed(1)).join(' ');
-  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--primary,#c1550f)" stroke-width="1.5"/></svg>`;
+  // Line + a faint area under it + an emphasized last point, all in the
+  // accent token so every theme recolours them (the mockups drew them so).
+  const last = pts[pts.length - 1];
+  const area = d + ` L${sx(last[0]).toFixed(1)} ${h} L${sx(pts[0][0]).toFixed(1)} ${h} Z`;
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">` +
+    `<path class="spark-area" d="${area}" fill="var(--primary,#c1550f)" opacity="0.14" stroke="none"/>` +
+    `<path class="spark-line" d="${d}" fill="none" stroke="var(--primary,#c1550f)" stroke-width="1.5"/>` +
+    `<circle class="spark-end" cx="${sx(last[0]).toFixed(1)}" cy="${sy(last[1]).toFixed(1)}" r="1.8" fill="var(--primary,#c1550f)"/></svg>`;
 }
 
 // Lazily fill dashboard resource sparklines from the history store (last 24h).
@@ -870,6 +901,7 @@ function showLogin() {
   $('login-screen').style.display = 'flex';
   $('login-pass').value = '';
   renderSsoButton();
+  themeEvent('login');
   // A failed round trip must not bounce straight back out to the issuer, or
   // a misconfigured pair loops forever.
   const failed = new URLSearchParams(location.search).has('sso_error');
@@ -902,6 +934,7 @@ async function showApp(user, fqdn, role, mustChange, version) {
   $('machine-strip').style.display = '';
   refreshMachineStrip();   // fire-and-forget; strip fills in as data lands
   $('account-user').textContent = user ? `Signed in as ${user}${currentRole !== 'admin' ? ' · read-only' : ''}` : '';
+  themeEvent('app', { user, role: currentRole });
   await applyModules();   // load module state before the dashboard first renders
   showPage('dashboard');
   if (mustChange) forcePasswordChange();

@@ -30,6 +30,14 @@ METRICS = _read('metrics-0.13.0.txt')
 CACHE = _read('cache-0.13.0.json')
 ENGINE_LOG = _read('engine-startup-0.13.0.txt')
 BY_ID = {c['Id']: c for c in INSPECT}
+# halogen-server, the 27B product (node5, 2026-10-17): /health has no `engine`
+# block and the api has no /metrics; it logs one line per finished request.
+HEALTH_27B = _read('health-0.1.4-27b.json')
+API_LOG_27B = ('INFO:     172.18.0.1:59786 - "GET /health HTTP/1.1" 200 OK\n'
+               'serve_api: dflash2 29 tok in 0.56s = 52.02 t/s | 4 rounds, commit 7.50/round | prompt 59, prefill 0.79s | detok 14us/tok\n'
+               'INFO:     192.168.10.225:59288 - "POST /v1/chat/completions HTTP/1.1" 200 OK\n'
+               'serve_api: dflash2 93 tok in 2.13s = 43.75 t/s | 17 rounds, commit 5.53/round | prompt 588, prefill 0.84s | detok 22us/tok\n'
+               'INFO:     172.18.0.1:59796 - "GET /metrics HTTP/1.1" 404 Not Found\n')
 
 
 def _fake_docker(docs=INSPECT, updates=None):
@@ -108,6 +116,24 @@ def test_health_capture_parses():
     assert hg._health_summary('AMDSMI_STATUS_NOT_SUPPORTED') is None       # gpu.py precedent
 
 
+def test_health_capture_27b_has_no_engine_block():
+    h = hg._health_summary(json.loads(HEALTH_27B))
+    assert h['model'] == 'halogen-qwen3.8-27b' and h['slots'] == 1 and h['context'] == 262144
+    assert (h['api_version'], h['engine_version'], h['version_match']) == ('0.1.4', '0.1.4', True)
+    assert h['engine_responds'] is True and h['probe_s'] is None       # status ok + version.match stand in
+    assert h['kv_pool_positions'] is None and h['vision'] is False
+    assert hg._engine_responds({'status': 'ok', 'version': {'match': False}}) is False
+    assert hg._engine_responds({'engine': {'responds': False}, 'status': 'ok'}) is False   # a present block is believed
+    assert hg._engine_responds({}) is None
+
+
+def test_last_request_line_is_the_newest_one():
+    r = hg._last_request_line(API_LOG_27B)
+    assert (r['drafter'], r['tokens'], r['seconds'], r['tps']) == ('dflash2', 93, 2.13, 43.75)
+    assert (r['rounds'], r['commit_per_round'], r['prompt_tokens'], r['prefill_s']) == (17, 5.53, 588, 0.84)
+    assert hg._last_request_line('') is None and hg._last_request_line(None) is None
+
+
 def test_budget_lines_are_the_engines_own_arithmetic():
     lines = hg._budget_lines(ENGINE_LOG)
     assert lines[0].startswith('halogen: halogen-flash-server 0.13.0, mode engine')
@@ -177,6 +203,31 @@ def test_status_health_failure_is_reported_not_raised(client, monkeypatch):
     st = client.get('/api/halogen').get_json()
     assert st['health'] is None and st['health_error'] == 'connection refused'
     assert st['metrics']['tps'] > 0                                         # metrics still came through
+
+
+def test_status_metrics_404_is_the_product_not_a_fault(client, monkeypatch):
+    def fake(base, path, timeout):
+        if path == '/metrics':
+            return None, 'HTTP 404'
+        if path == '/health':
+            return HEALTH_27B, None
+        if path == '/cache':
+            return CACHE, None
+        raise AssertionError(path)
+    monkeypatch.setattr(hg, '_http_get', fake)
+    monkeypatch.setattr(hg, '_container_logs', lambda cid, tail: API_LOG_27B)
+    st = client.get('/api/halogen').get_json()
+    assert st['running'] and st['metrics'] is None
+    assert st['metrics_unsupported'] is True and st['metrics_error'] is None
+    assert st['last_request']['tps'] == pytest.approx(43.75) and st['last_request']['prompt_tokens'] == 588
+    assert st['health']['engine_responds'] is True and st['health']['model'] == 'halogen-qwen3.8-27b'
+    s = hg._halogen_summary()
+    assert s['tps'] is None and s['metrics_unsupported'] is True and s['last_request']['tokens'] == 93
+    assert hg._halogen_history() == []                                      # nothing to chart without a scrape
+    # the flash-server stack is untouched: a scrape failure is still an error
+    monkeypatch.setattr(hg, '_http_get', _fake_http(metrics=None))
+    st = client.get('/api/halogen').get_json()
+    assert st['metrics_unsupported'] is False and st['metrics_error'] == 'connection refused' and st['last_request'] is None
 
 
 def test_status_stopped_stack_skips_http(client, monkeypatch):
@@ -285,6 +336,8 @@ def test_summary_block(client):
     assert s['deployed'] and s['running'] and s['healthy']
     assert s['image_tag'] == '0.13.0' and s['boot_enabled'] is True
     assert s['engine'] == 'healthy' and s['api'] == 'healthy'
+    # the model is the checkpoint from the engine container's HALOGEN_CHECKPOINT, sans .hgn
+    assert s['model'] == 'qwen38-flash-next-w4b' and s['checkpoint'] == 'qwen38-flash-next-w4b'
     assert s['tps'] == pytest.approx(40.2949) and s['requests_total'] == 9
     assert '/api/summary' and client.get('/api/summary').get_json()['halogen']['running'] is True
 

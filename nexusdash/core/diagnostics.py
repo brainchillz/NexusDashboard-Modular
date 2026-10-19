@@ -42,7 +42,7 @@ HELPERS = {
 }
 # Supplementary groups the service user needs (any one of a tuple suffices).
 GROUPS = {
-    'docker': [('docker',)], 'compose': [('docker',)], 'halogen': [('docker',)],
+    'docker': [('docker',)], 'compose': [('docker',)], 'halogen': [('docker',)], 'affinity': [('docker',)],
     'instances': [('lxd', 'incus-admin')], 'images': [('lxd', 'incus-admin')],
     'ctnetworks': [('lxd', 'incus-admin')], 'portforward': [('lxd', 'incus-admin')],
     'gpu': [('render',)], 'llamacpp': [('models',)],
@@ -371,9 +371,19 @@ def _probe_radiance():
     return out
 
 
+def _probe_affinity():
+    from ..modules import affinity as af
+    unit = af._unit()
+    present = any(os.path.isfile(os.path.join(d, unit + '.service'))
+                  for d in ('/etc/systemd/system', '/usr/lib/systemd/system', '/lib/systemd/system'))
+    return [_c('affinity', 'affinity:unit', 'Affinity unit %s.service' % unit,
+               'ok' if present else 'warn', 'present' if present else 'not found on this node',
+               '' if present else 'install the affinity launcher unit, or set DASHBOARD_AFFINITY_UNIT')]
+
+
 _MODULE_PROBES = {'dnsmasq': _probe_dnsmasq, 'llamacpp': _probe_llama_backup,
                   'docker': _probe_docker_socket, 'halogen': _probe_halogen,
-                  'radiance': _probe_radiance}
+                  'radiance': _probe_radiance, 'affinity': _probe_affinity}
 
 
 @bp.route('/api/diagnostics')

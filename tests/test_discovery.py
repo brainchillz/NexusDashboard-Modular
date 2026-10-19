@@ -20,15 +20,15 @@ def test_scan_finds_every_module_file():
         'mdraid', 'firewall', 'caddy', 'dnsmasq', 'docker', 'docker_console',
         'docker_compose', 'containers.client', 'containers.instances',
         'containers.images', 'containers.networks', 'containers.portforward',
-        'containers.console', 'updates', 'nut', 'upsmon', 'halogen', 'docker_registry', 'radiance'}
+        'containers.console', 'updates', 'nut', 'upsmon', 'halogen', 'docker_registry', 'radiance', 'affinity'}
 
 
 def test_legacy_facade_order_reproduced():
     mods = discovery.load_builtin_modules()
     names = [m.__name__.rsplit('nexusdash.modules.', 1)[-1] for m in mods]
     # Legacy set first in the pinned order; post-3.0 module files sort after
-    # it alphabetically (docker_registry < halogen < nut < radiance < updates < upsmon).
-    assert tuple(names) == discovery._LEGACY_FACADE_ORDER + ('docker_registry', 'halogen',
+    # it alphabetically (affinity < docker_registry < halogen < nut < radiance < updates < upsmon).
+    assert tuple(names) == discovery._LEGACY_FACADE_ORDER + ('affinity', 'docker_registry', 'halogen',
                                                              'nut', 'radiance', 'updates', 'upsmon')
 
 
