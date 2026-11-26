@@ -1,7 +1,7 @@
 {
-  "hits": 452066,
-  "misses": 47619,
+  "hits": 18185018,
+  "misses": 465371,
   "evictions": 0,
-  "insertions": 222087,
-  "ts": 1791875594
+  "insertions": 639205,
+  "ts": 1795728995
 }

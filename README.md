@@ -1,5 +1,15 @@
 # Nexus Dashboard
 
+> **Nexus Dashboard is no longer maintained.** Its successor is
+> **[FlyDash](https://github.com/brainchillz/FlyDash)** — the same backend, API,
+> modules, plugins and themes, presented as a browser desktop (app launcher,
+> taskbar, floating windows). All development continues there. FlyDash keeps
+> Nexus Dashboard's on-disk names (`/opt/nexus-dashboard`, the
+> `nexus-dashboard` service and helpers), so an existing install upgrades in
+> place: put the FlyDash tree over the application directory, run
+> `sudo ./install.sh --helpers-only`, and restart the service. This repository
+> stays available as an archive; it will receive no further features or fixes.
+
 A single modular web dashboard for a whole home-lab fleet: **storage** (ZFS,
 LVM, MD RAID, disks), **sharing** (iSCSI, NFS, SMB, DLNA), **AI tools**
 (llama.cpp, Halogen, vLLM Radiance, Affinity, GPU), **containers & VMs** (LXD/Incus), **DNS/DHCP** (dnsmasq),
